@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a build failure or an app that misbehaves
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do **not** paste tokens, private
+        website URLs, or IPA download links — describe the site type
+        instead (e.g. "a site with a login page").
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it fail?
+      options:
+        - Workflow build (GitHub Actions)
+        - Installing the IPA (AltStore/SideStore)
+        - App behaviour on the phone
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Workflow inputs used
+      description: Which checkboxes/dropdowns did you change from the defaults? (No private URLs, please.)
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: "iPhone 15, iOS 17.4"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error log (optional)
+      description: The failing step's error lines, with URLs/tokens removed.
+      render: shell
