@@ -1,0 +1,204 @@
+name: WebForge Build
+
+# Build only in a PRIVATE copy of this repo: the website URL you enter and
+# the IPA download link are visible in the run logs and job summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Website URL (required)"
+        required: true
+        type: string
+      app_name:
+        description: "App name (optional, auto from site if empty)"
+        required: false
+        type: string
+      icon_url:
+        description: "Icon URL (optional, auto from site if empty)"
+        required: false
+        type: string
+      upload_host:
+        description: "Upload IPA to"
+        required: true
+        type: choice
+        default: gofile
+        options:
+          - gofile
+          - dropdrive
+          - both
+      background_audio:
+        description: "Background audio (music keeps playing when locked)"
+        required: true
+        type: boolean
+        default: true
+      picture_in_picture:
+        description: "Picture-in-picture video"
+        required: true
+        type: boolean
+        default: true
+      popup_blocker:
+        description: "Popup blocker (blocks external popups)"
+        required: true
+        type: boolean
+        default: true
+      downloads:
+        description: "Downloads to Files (with share sheet)"
+        required: true
+        type: boolean
+        default: true
+      floating_controls:
+        description: "Floating back/forward/reload controls"
+        required: true
+        type: boolean
+        default: true
+      keep_awake:
+        description: "Keep screen awake"
+        required: true
+        type: boolean
+        default: false
+      private_mode:
+        description: "Private mode (nothing saved, you will NOT stay logged in)"
+        required: true
+        type: boolean
+        default: false
+      app_lock:
+        description: "Face ID / passcode app lock"
+        required: true
+        type: boolean
+        default: false
+      desktop_mode:
+        description: "Desktop mode (desktop website layout)"
+        required: true
+        type: boolean
+        default: false
+      hide_status_bar:
+        description: "Hide status bar (full immersive)"
+        required: true
+        type: boolean
+        default: false
+      respect_safe_area:
+        description: "Notch fix: keep website below notch/Dynamic Island (off = fullscreen under notch)"
+        required: true
+        type: boolean
+        default: true
+      orientation:
+        description: "Orientation"
+        required: true
+        type: choice
+        default: auto
+        options:
+          - auto
+          - portrait
+          - landscape
+      external_links:
+        description: "Links to other websites"
+        required: true
+        type: choice
+        default: safari
+        options:
+          - safari
+          - in_app
+          - block
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webforge-${{ inputs.url }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    # All user input reaches scripts through environment variables only.
+    # Nothing from inputs.* is ever interpolated into a run: script.
+    env:
+      WF_URL: ${{ inputs.url }}
+      WF_APP_NAME: ${{ inputs.app_name }}
+      WF_ICON_URL: ${{ inputs.icon_url }}
+      WF_UPLOAD_HOST: ${{ inputs.upload_host }}
+      WF_BACKGROUND_AUDIO: ${{ inputs.background_audio }}
+      WF_PICTURE_IN_PICTURE: ${{ inputs.picture_in_picture }}
+      WF_POPUP_BLOCKER: ${{ inputs.popup_blocker }}
+      WF_DOWNLOADS: ${{ inputs.downloads }}
+      WF_FLOATING_CONTROLS: ${{ inputs.floating_controls }}
+      WF_KEEP_AWAKE: ${{ inputs.keep_awake }}
+      WF_PRIVATE_MODE: ${{ inputs.private_mode }}
+      WF_APP_LOCK: ${{ inputs.app_lock }}
+      WF_DESKTOP_MODE: ${{ inputs.desktop_mode }}
+      WF_HIDE_STATUS_BAR: ${{ inputs.hide_status_bar }}
+      WF_RESPECT_SAFE_AREA: ${{ inputs.respect_safe_area }}
+      WF_ORIENTATION: ${{ inputs.orientation }}
+      WF_EXTERNAL_LINKS: ${{ inputs.external_links }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Prepare app (config, icon, project)
+        id: prepare
+        run: python3 scripts/prepare.py
+
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project WebForge.xcodeproj \
+            -scheme WebForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        env:
+          IPA_NAME: ${{ steps.prepare.outputs.ipa_name }}
+        run: |
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "error: no .app found in build products" >&2
+            exit 1
+          fi
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+
+      - name: Upload IPA as artifact (fallback)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.prepare.outputs.ipa_name }}
+          path: ${{ steps.prepare.outputs.ipa_name }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload IPA to chosen host
+        env:
+          WF_IPA_PATH: ${{ steps.prepare.outputs.ipa_name }}
+          WF_APP_NAME: ${{ steps.prepare.outputs.app_name }}
+          WF_BUNDLE_ID: ${{ steps.prepare.outputs.bundle_id }}
+          GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
+          DROPDRIVE_TOKEN: ${{ secrets.DROPDRIVE_TOKEN }}
+        run: python3 scripts/upload.py
