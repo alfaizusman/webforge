@@ -117,7 +117,7 @@ site's mobile layout is poor, `keep_awake` on for wall-mounted displays.
 
 The workflow inspects the site (PWA manifest, icons, title, theme color),
 generates the app configuration and icon, builds a small SwiftUI + WKWebView
-app with Xcode on a macOS runner, packages it as an unsigned IPA, and uploads
+app with Xcode on a macOS 26 Intel runner, packages it as an unsigned IPA, and uploads
 it to your chosen host. Design notes live in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Tested

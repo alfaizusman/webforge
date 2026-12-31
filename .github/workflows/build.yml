@@ -110,7 +110,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     # All user input reaches scripts through environment variables only.
     # Nothing from inputs.* is ever interpolated into a run: script.
